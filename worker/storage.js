@@ -1,29 +1,29 @@
 const reply = (body, status = 200) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 
-export async function authorize(request, env) {
-  if (!env.APP_PASSWORD) return null;
-  let password = '';
-  try { password = atob((request.headers.get('authorization') || '').replace(/^Basic /, '')).split(':').slice(1).join(':'); } catch {}
-  const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
-  const [a, b] = await Promise.all([digest(password), digest(env.APP_PASSWORD)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  if (!password || diff) return new Response('Sign in with username reviewer and your workspace password.', {
-    status: 401, headers: {'www-authenticate': 'Basic realm="ChutneyAds", charset="UTF-8"', 'cache-control': 'no-store'},
-  });
-  return null;
-}
-
 export async function storage(request, env) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return reply({error: 'Cloud storage is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY.'}, 503);
   const url = new URL(request.url);
   if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) return reply({error: 'Invalid origin'}, 403);
-  const key = env.SUPABASE_SECRET_KEY;
+  const key = env.SUPABASE_SECRET_KEY.trim();
   const headers = {apikey: key, 'content-type': 'application/json'};
   if (!key.startsWith('sb_secret_')) headers.Authorization = `Bearer ${key}`;
   const db = async (path, options = {}) => {
-    const result = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${path}`, {...options, headers: {...headers, ...options.headers}, signal: AbortSignal.timeout(15000)});
-    if (!result.ok) throw new Error('Database request failed. Check Supabase environment variables and run supabase/schema.sql.');
+    const result = await fetch(`${env.SUPABASE_URL.trim().replace(/\/$/, '')}/rest/v1/${path}`, {...options, headers: {...headers, ...options.headers}, signal: AbortSignal.timeout(15000)});
+    if (!result.ok) {
+      let detail = {};
+      try { detail = await result.json(); } catch {}
+      let reason;
+      if (['PGRST205', '42P01'].includes(detail.code)) reason = 'Workbook table is missing or not visible to the API. Run supabase/schema.sql in this Supabase project.';
+      else if (detail.code === 'PGRST202') reason = 'Review save function is missing from the API schema cache. Run supabase/schema.sql again.';
+      else if (detail.code === '42501') reason = 'Database permission denied. Use the server secret key (not publishable/anon) and run supabase/schema.sql to apply grants.';
+      else if (result.status === 401) reason = 'Supabase rejected the credentials. Check that SUPABASE_URL and SUPABASE_SECRET_KEY belong to the same project; use an active sb_secret_ key.';
+      else if (result.status === 403) reason = 'Supabase access denied. Use a server secret key and run supabase/schema.sql to apply permissions.';
+      else if (result.status === 404) reason = 'Supabase API resource not found. Check the project URL and run supabase/schema.sql.';
+      else reason = 'Check Supabase project availability, environment variables and supabase/schema.sql.';
+      // Return only our own messages and allowlisted codes, never raw upstream errors.
+      const code = ['PGRST205','42P01','PGRST202','42501'].includes(detail.code) ? `, ${detail.code}` : '';
+      throw new Error(`Database request failed (HTTP ${result.status}${code}). ${reason}`);
+    }
     return result.status === 204 ? null : result.json();
   };
   try {

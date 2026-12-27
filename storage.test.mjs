@@ -8,13 +8,12 @@ const auth='Basic '+Buffer.from('reviewer:test-password').toString('base64');
 const id='12345678-1234-1234-1234-123456789012';
 const request=(path,method='GET',body)=>new Request('https://app.example'+path,{method,headers:{authorization:auth,origin:'https://app.example','content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
 
-test('workspace authentication is enforced only when an optional password is configured',async()=>{
-  let result=await app.fetch(new Request('https://app.example/api/workbooks'),env);
-  assert.equal(result.status,401);
-  assert.match(result.headers.get('www-authenticate'),/Basic/);
-  result=await app.fetch(new Request('https://app.example/'),{...env,APP_PASSWORD:''});
-  assert.equal(result.status,200);
-  assert.equal(result.headers.get('www-authenticate'),null);
+test('homepage never challenges for a password, including with a stale APP_PASSWORD',async()=>{
+  for(const password of ['', 'old-deployment-password']){
+    const result=await app.fetch(new Request('https://app.example/'),{...env,APP_PASSWORD:password});
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('www-authenticate'),null);
+  }
 });
 
 test('password-free cloud access still keeps Supabase credentials server-side',async()=>{
@@ -24,7 +23,7 @@ test('password-free cloud access still keeps Supabase credentials server-side',a
       assert.equal(options.headers.apikey,env.SUPABASE_SECRET_KEY);
       return Response.json([]);
     };
-    const response=await app.fetch(new Request('https://app.example/api/workbooks'),{...env,APP_PASSWORD:''});
+    const response=await app.fetch(new Request('https://app.example/api/workbooks'),env);
     assert.equal(response.status,200);
     assert.deepEqual(await response.json(),[]);
   }finally{globalThis.fetch=original;}
@@ -89,5 +88,19 @@ test('database errors are actionable without leaking upstream secrets',async()=>
     const response=await app.fetch(request('/api/workbooks'),env);
     assert.equal(response.status,502);
     const text=await response.text();assert.match(text,/schema.sql/);assert.ok(!text.includes(env.SUPABASE_SECRET_KEY));
+  }finally{globalThis.fetch=original;}
+});
+
+test('database diagnostics distinguish missing schema, wrong credentials and permissions',async()=>{
+  const original=globalThis.fetch;
+  try{
+    for(const [status,code,expected] of [[404,'PGRST205',/Workbook table/],[404,'PGRST202',/save function/],[403,'42501',/permission denied/],[401,'',/rejected the credentials/]]){
+      globalThis.fetch=async()=>Response.json({code,message:env.SUPABASE_SECRET_KEY},{status});
+      const response=await app.fetch(request('/api/workbooks'),env);
+      assert.equal(response.status,502);
+      const result=await response.json();
+      assert.match(result.error,expected);
+      assert.ok(!result.error.includes(env.SUPABASE_SECRET_KEY));
+    }
   }finally{globalThis.fetch=original;}
 });

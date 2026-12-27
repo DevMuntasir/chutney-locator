@@ -29,3 +29,6 @@ end;
 $$;
 revoke all on function public.save_location_review(uuid, integer, text, text) from public, anon, authenticated;
 grant execute on function public.save_location_review(uuid, integer, text, text) to service_role;
+
+-- Refresh the Data API after creating the table and RPC.
+notify pgrst, 'reload schema';
