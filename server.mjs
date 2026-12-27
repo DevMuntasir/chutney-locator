@@ -5,19 +5,19 @@ import app from './worker/index.js';
 let cfg = {};
 try {
   for (const line of readFileSync(new URL('./.env', import.meta.url), 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*(GOOGLE_MAPS_KEY|PORT)\s*=\s*(.*?)\s*$/);
+    const m = line.match(/^\s*(GOOGLE_MAPS_KEY|PORT|SUPABASE_URL|SUPABASE_SECRET_KEY|APP_PASSWORD)\s*=\s*(.*?)\s*$/);
     if (m) cfg[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
   }
 } catch (e) { if (e.code !== 'ENOENT') throw e; }
 const port = Number(process.env.PORT || cfg.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
-const env = { GOOGLE_MAPS_KEY: process.env.GOOGLE_MAPS_KEY || cfg.GOOGLE_MAPS_KEY || '' };
+const env = Object.fromEntries(['GOOGLE_MAPS_KEY','SUPABASE_URL','SUPABASE_SECRET_KEY','APP_PASSWORD'].map(key => [key, process.env[key] || cfg[key] || '']));
 const server = http.createServer(async (req, res) => {
   try {
     const chunks = []; let length = 0;
     for await (const c of req) {
       length += c.length;
-      if (length > 65536) { res.writeHead(413);res.end('Request too large');return; }
+      if (length > 3200000) { res.writeHead(413);res.end('Request too large');return; }
       chunks.push(c);
     }
     const origin = `http://127.0.0.1:${port}`;

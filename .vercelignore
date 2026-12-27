@@ -5,4 +5,5 @@
 node_modules
 *.log
 test.mjs
+storage.test.mjs
 README.md
