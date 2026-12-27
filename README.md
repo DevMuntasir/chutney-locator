@@ -53,3 +53,9 @@ Only parsed sheet records, column headings, review status, and independent notes
 The database enables Row Level Security and denies direct access to anonymous and authenticated frontend roles. The server uses its privileged key; the app's API is publicly accessible without login. Reviews of different rows are updated independently; when two people save the same row, the last successful save wins. Original sheet data has no delete endpoint in the app; manage retention in Supabase.
 
 `npm test` checks password-free access, server-only credentials, upload/reload/review requests, validation, and error handling with mocked services. It does not run a real Supabase project or incur Google API charges.
+
+## Optional database lookup cache
+
+Full Google Places result storage is disabled by default. Google's standard Places policies restrict storage of names and other response content; enable this feature only if your agreement permits storing the returned fields. See https://developers.google.com/maps/documentation/places/web-service/policies .
+
+When authorized, rerun `supabase/schema.sql`, set `GOOGLE_PLACES_CACHE_ENABLED=true` on your server (Vercel environment variables or local `.env`), and restart/redeploy. The server saves successful results, including empty results, to `nearby_lookup_cache`. Subsequent requests for the exact same coordinates and minimum/maximum distance use Supabase without calling Google. Different coordinates or ranges trigger a new lookup. The UI identifies saved results and displays their save time. Results persist until deleted; delete a cache row in Supabase to fetch fresh results. Existing results fetched before this feature cannot be recovered and must be fetched once again. If the cache cannot be read, the server reports an error instead of silently making a billable Google request. If saving fails after a lookup, the UI shows a warning.

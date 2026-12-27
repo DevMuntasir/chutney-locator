@@ -31,4 +31,14 @@ revoke all on function public.save_location_review(uuid, integer, text, text) fr
 grant execute on function public.save_location_review(uuid, integer, text, text) to service_role;
 
 -- Refresh the Data API after creating the table and RPC.
+-- Full Places response caching requires permission under your Google agreement.
+create table if not exists public.nearby_lookup_cache (
+  cache_key text primary key,
+  places jsonb not null check (jsonb_typeof(places) = 'array'),
+  fetched_at timestamptz not null default now()
+);
+alter table public.nearby_lookup_cache enable row level security;
+revoke all on public.nearby_lookup_cache from anon, authenticated;
+grant select, insert, update, delete on public.nearby_lookup_cache to service_role;
+
 notify pgrst, 'reload schema';
