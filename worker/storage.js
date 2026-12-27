@@ -1,8 +1,7 @@
 const reply = (body, status = 200) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 
 export async function authorize(request, env) {
-  const configured = env.SUPABASE_URL || env.SUPABASE_SECRET_KEY;
-  if (!env.APP_PASSWORD) return configured ? reply({error: 'Set APP_PASSWORD to protect saved workbooks.'}, 503) : null;
+  if (!env.APP_PASSWORD) return null;
   let password = '';
   try { password = atob((request.headers.get('authorization') || '').replace(/^Basic /, '')).split(':').slice(1).join(':'); } catch {}
   const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));

@@ -8,12 +8,26 @@ const auth='Basic '+Buffer.from('reviewer:test-password').toString('base64');
 const id='12345678-1234-1234-1234-123456789012';
 const request=(path,method='GET',body)=>new Request('https://app.example'+path,{method,headers:{authorization:auth,origin:'https://app.example','content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
 
-test('cloud data requires workspace authentication and configured password',async()=>{
+test('workspace authentication is enforced only when an optional password is configured',async()=>{
   let result=await app.fetch(new Request('https://app.example/api/workbooks'),env);
   assert.equal(result.status,401);
   assert.match(result.headers.get('www-authenticate'),/Basic/);
-  result=await app.fetch(request('/api/workbooks'),{...env,APP_PASSWORD:''});
-  assert.equal(result.status,503);
+  result=await app.fetch(new Request('https://app.example/'),{...env,APP_PASSWORD:''});
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('www-authenticate'),null);
+});
+
+test('password-free cloud access still keeps Supabase credentials server-side',async()=>{
+  const original=globalThis.fetch;
+  try{
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(options.headers.apikey,env.SUPABASE_SECRET_KEY);
+      return Response.json([]);
+    };
+    const response=await app.fetch(new Request('https://app.example/api/workbooks'),{...env,APP_PASSWORD:''});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),[]);
+  }finally{globalThis.fetch=original;}
 });
 
 test('rendered browser script compiles and never includes server credentials',async()=>{
